@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription Detective</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap headline">
+    <div>
+      <h1>Subscription <span>Detective</span></h1>
+      <p>Repérez les paiements récurrents dans votre relevé bancaire.</p>
+    </div>
+    <a class="comparison-link" href="#comparaison">Comparaison des méthodes <span aria-hidden="true">↓</span></a>
+  </div>
+</header>
+<main class="wrap">
+  <section class="card import" aria-labelledby="import-title">
+    <h2 id="import-title">Importer un relevé</h2>
+    <form method="post" enctype="multipart/form-data">
+      <div class="upload-fields">
+        <input id="file" type="file" name="file" accept=".csv,.xlsx" aria-label="Relevé CSV ou Excel" required>
+        <button class="primary" type="submit">Analyser le relevé</button>
+      </div>
+      <div class="upload-help">
+        <p>CSV ou Excel (.xlsx), jusqu’à 2 Mio</p>
+        <div class="examples">
+          <button class="link-button" type="submit" name="demo" value="classique" formnovalidate>Essayer le relevé classique</button>
+          <button class="link-button" type="submit" name="demo" value="comparaison" formnovalidate>Essayer le relevé comparatif</button>
+        </div>
+      </div>
+    </form>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  </section>
+
+  {% if dashboards is defined %}
+  <section class="card results-header" aria-labelledby="results-title">
+    <div>
+      <h2 id="results-title">Résultats du relevé</h2>
+      <p class="muted file-name">{{ filename }} · {{ count }} dépenses analysées</p>
+    </div>
+    <fieldset id="method-picker">
+      <legend>Méthode affichée</legend>
+      <div class="method-options">
+        {% for key, label in methods.items() %}
+        <label class="method-option">
+          <input type="radio" name="method" value="{{ key }}" {% if loop.first %}checked{% endif %} aria-controls="method-{{ key }}">
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% if storage_error %}<p class="error" role="status">{{ storage_error }}</p>{% endif %}
+  </section>
+
+  {% for key, label in methods.items() %}
+  {% set data = dashboards[key] %}
+  <div id="method-{{ key }}" data-method-panel="{{ key }}" {% if not loop.first %}hidden{% endif %}>
+    <dl class="kpis">
+      <div class="card kpi"><dt>Coût par mois</dt><dd>{{ data.monthly | argent }} DH</dd></div>
+      <div class="card kpi"><dt>Coût par an estimé</dt><dd>{{ (data.monthly * 12) | argent }} DH</dd></div>
+      <div class="card kpi"><dt>Abonnements actifs</dt><dd>{{ data.shares | length }}</dd></div>
+    </dl>
+    <section class="card" aria-labelledby="table-title-{{ key }}">
+      <h2 id="table-title-{{ key }}">Abonnements détectés</h2>
+      {% if data.subscriptions %}
+      {% if key == "regles" %}
+      <p class="muted">Le score est la moyenne des taux de régularité des dates et de stabilité des montants.</p>
+      {% else %}
+      <p class="muted">Le score est celui attribué par le modèle à la fréquence prédite.</p>
+      {% endif %}
+      <div class="table-scroll" tabindex="0" aria-label="Abonnements détectés par {{ label }}">
+        <table class="subscriptions">
+          <thead><tr>
+            <th scope="col">Service</th><th scope="col" class="numeric">Montant</th><th scope="col">Fréquence</th>
+            <th scope="col">Dernier paiement</th><th scope="col" class="numeric">Par mois</th>
+            <th scope="col" class="numeric">Par an</th><th scope="col" class="numeric">Score</th><th scope="col">À vérifier</th>
+          </tr></thead>
+          <tbody>
+          {% for item in data.subscriptions %}
+          <tr>
+            <th scope="row">{{ item.name }}</th>
+            <td class="numeric">{{ item.amount | argent }} DH</td>
+            <td><span class="tag">{{ item.frequency }}</span></td>
+            <td>{{ item.last }}</td>
+            <td class="numeric">{{ item.monthly | argent }} DH</td>
+            <td class="numeric">{{ item.yearly | argent }} DH</td>
+            <td class="numeric">{{ item.score }} %</td>
+            <td>
+              {% for alert in item.alerts %}<mark>{{ alert }}</mark>{% else %}<span class="muted">—</span>{% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>Aucun paiement récurrent détecté par cette méthode.</p>
+      {% endif %}
+    </section>
+    {% if data.months %}
+    <div class="charts">
+      <section class="card">
+        <h2>Répartition du coût mensuel</h2>
+        {% if data.shares %}
+        <div class="chart"><canvas id="shares-{{ key }}" role="img" aria-label="Répartition du coût mensuel des abonnements actifs"></canvas></div>
+        {% else %}
+        <p>Aucun abonnement actif sur ce relevé.</p>
+        {% endif %}
+      </section>
+      <section class="card">
+        <h2>Évolution des paiements</h2>
+        <div class="chart"><canvas id="months-{{ key }}" role="img" aria-label="Paiements relevés par mois en dirhams"></canvas></div>
+      </section>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <section class="card" aria-labelledby="statement-compare">
+    <h2 id="statement-compare">Écarts sur ce relevé</h2>
+    {% if differences %}
+    <p class="muted">Le tiret indique une absence de détection.</p>
+    <div class="table-scroll" tabindex="0" aria-label="Différences entre méthodes sur le relevé importé">
+      <table>
+        <thead><tr><th scope="col">Service</th>{% for label in methods.values() %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for name, decisions in differences %}
+        <tr><th scope="row">{{ name }}</th>{% for key in methods %}<td>{{ decisions[key] }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p>Les trois méthodes donnent les mêmes détections et fréquences sur ce relevé.</p>
+    {% endif %}
+  </section>
+  <script id="chart-data" type="application/json">{{ chart_data | tojson }}</script>
+  <script defer src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+  {% endif %}
+
+  <section id="comparaison" class="card benchmark" aria-labelledby="comparison-title">
+    <h2 id="comparison-title">Comparaison des méthodes</h2>
+    <p>Les deux modèles apprennent sur <strong>{{ train_statements }} relevés fictifs</strong>. Les trois méthodes sont évaluées sur <strong>{{ test_statements }} autres relevés</strong>, soit {{ test_groups }} groupes de paiements par commerçant, dont {{ positives }} abonnements simulés.</p>
+    <div class="table-scroll" tabindex="0" aria-label="Scores des trois méthodes sur les relevés fictifs de test">
+      <table>
+        <thead><tr>
+          <th scope="col">Méthode</th><th scope="col" class="numeric">Précision</th><th scope="col" class="numeric">Rappel</th>
+          <th scope="col" class="numeric">Score F1</th><th scope="col" class="numeric">Faux positifs</th>
+          <th scope="col" class="numeric">Abonnements manqués</th>
+        </tr></thead>
+        <tbody>
+        {% for row in benchmark %}
+        <tr>
+          <th scope="row">{{ row.method }}</th>
+          <td class="numeric">{{ row.precision | taux }}</td>
+          <td class="numeric">{{ row.recall | taux }}</td>
+          <td class="numeric f1">{{ row.f1 | taux }}</td>
+          <td class="numeric">{{ row.fp }}</td>
+          <td class="numeric">{{ row.fn }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <details>
+      <summary>Comprendre les scores</summary>
+      <dl class="definitions">
+        <div><dt>Précision</dt><dd>Parmi les détections, la part qui correspond à des abonnements annotés.</dd></div>
+        <div><dt>Rappel</dt><dd>Parmi les abonnements annotés, la part que la méthode retrouve.</dd></div>
+        <div><dt>Score F1</dt><dd>Un seul chiffre pour résumer la précision et le rappel.</dd></div>
+      </dl>
+      <p>Fréquence exacte parmi les {{ positives }} abonnements simulés, en comptant les abonnements manqués comme des erreurs :</p>
+      <ul>
+        {% for row in benchmark %}
+        <li>{{ row.method }} : {{ row.frequency_recall | taux }}</li>
+        {% endfor %}
+      </ul>
+    </details>
+    <p class="muted benchmark-note">Les scores mesurent les performances sur ces scénarios fictifs.</p>
+  </section>
+</main>
+</body>
+</html>
